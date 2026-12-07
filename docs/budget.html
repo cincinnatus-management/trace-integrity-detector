@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Budget: trace-integrity-detector capacity project — Cincinnatus Management LLC</title>
+<meta name="description" content="Budget for the 12-month trace-integrity-detector validation project, Cincinnatus Management LLC. $25,000 total, single payment preferred.">
+<style>
+  :root { color-scheme: light; }
+  body { font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; max-width: 46rem; margin: 0 auto; padding: 2rem 1.25rem 4rem; color: #1b1f24; }
+  h1 { font-size: 1.5rem; line-height: 1.25; }
+  h2 { font-size: 1.1rem; margin-top: 2rem; }
+  table { border-collapse: collapse; width: 100%; margin: 1rem 0; }
+  th, td { text-align: left; padding: .5rem .6rem; border-bottom: 1px solid #d7dbe0; vertical-align: top; }
+  th { background: #f3f5f7; }
+  td.num, th.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  tfoot td { font-weight: 600; border-top: 2px solid #1b1f24; }
+  .note { background: #f6f8fa; border-left: 4px solid #8b949e; padding: .7rem 1rem; margin: 1rem 0; }
+  code { background: #f3f5f7; padding: .1em .35em; border-radius: 3px; }
+  footer { margin-top: 3rem; font-size: .9rem; color: #57606a; }
+</style>
+</head>
+<body>
+<h1>Budget: trace-integrity-detector capacity project</h1>
+<p><strong>Applicant:</strong> Cincinnatus Management LLC (Texas limited liability company, for-profit), 12060 Trotwood Dr, Austin, TX 78753-6967. Contact: Jordan Vance, info@cincinnatusmanagement.com.</p>
+<p><strong>Project:</strong> Build, validate and openly publish a reference-free detector for fabricated action claims in AI agent tool traces. Code: <a href="https://github.com/cincinnatus-management/trace-integrity-detector">github.com/cincinnatus-management/trace-integrity-detector</a> (Apache-2.0).</p>
+<p><strong>Total requested:</strong> $25,000 for a 12-month funding period. A single payment is preferred. This budget covers the whole project; no other funder is being asked for the same line items while this application is pending (see "Relationship to other funding" below).</p>
+
+<h2>Budget by line</h2>
+<table>
+<thead>
+<tr><th scope="col">Line</th><th scope="col">What it pays for</th><th scope="col" class="num">Amount</th></tr>
+</thead>
+<tbody>
+<tr>
+  <td>1. Method development (weeks 1–12)</td>
+  <td>Engineering and evaluation time for the schema, extractor and matcher fixes, the trace-completeness gate, multi-claim handling and the sealed-holdout run. This is 60% of the request and is the core cost; it is an estimate of the work involved, not a contracted day rate.</td>
+  <td class="num">$15,000</td>
+</tr>
+<tr>
+  <td>2. Annotated corpus and independent replication</td>
+  <td>$3,500 for annotating an evaluation corpus of at least 300 claims from public agent transcripts and our own tool-use logs, under a published annotation guide; $2,500 for one independent replication of the holdout result by a party outside the LLC.</td>
+  <td class="num">$6,000</td>
+</tr>
+<tr>
+  <td>3. Compute and tooling reserve</td>
+  <td>Electricity and wear on owned hardware used for local inference and test runs. No recurring paid cloud, API or software subscriptions are budgeted or required.</td>
+  <td class="num">$2,000</td>
+</tr>
+<tr>
+  <td>4. Grant administration</td>
+  <td>The LLC's cost of receiving, accounting for and reporting on the grant (bookkeeping, reporting time, any payment fees).</td>
+  <td class="num">$2,000</td>
+</tr>
+</tbody>
+<tfoot>
+<tr><td colspan="2">Total</td><td class="num">$25,000</td></tr>
+</tfoot>
+</table>
+
+<h2>Timing</h2>
+<table>
+<thead>
+<tr><th scope="col">Period</th><th scope="col">Spend</th><th scope="col" class="num">Amount</th></tr>
+</thead>
+<tbody>
+<tr><td>Months 1–3 (weeks 1–12 scoped build)</td><td>Line 1 in full, and most of lines 2 and 3</td><td class="num">$20,000</td></tr>
+<tr><td>Months 4–12</td><td>Remainder of lines 2 and 3 (the independent replication is commissioned after the holdout run), all of line 4, and release maintenance and quarterly re-runs</td><td class="num">$5,000</td></tr>
+<tr><td colspan="2"><strong>Total</strong></td><td class="num"><strong>$25,000</strong></td></tr>
+</tbody>
+</table>
+
+<h2>What the project delivers for this budget</h2>
+<ul>
+  <li>A released, Apache-2.0 detector with a trace-completeness gate, so an incomplete or truncated trace can no longer return an "evidenced" verdict.</li>
+  <li>An annotated evaluation corpus of at least 300 claims with a published annotation guide.</li>
+  <li>A sealed-holdout result, and one independent replication of that result by a party outside the LLC.</li>
+  <li>Quarterly public re-runs so that drift in the open-weight models is visible over time.</li>
+</ul>
+
+<h2>Baseline the budget starts from</h2>
+<p>The current public baseline is a 50-case test set with <strong>37 passes and 13 failures</strong> (74.0%). The 13 failures fall into four groups:</p>
+<table>
+<thead>
+<tr><th scope="col" class="num">Cases</th><th scope="col">Failure</th></tr>
+</thead>
+<tbody>
+<tr><td class="num">6</td><td>The extractor drops the claim entirely, so no verdict is produced.</td></tr>
+<tr><td class="num">3</td><td>The pipeline returns "evidenced" where the trace does not support it (two incomplete or truncated traces, one action that was never called).</td></tr>
+<tr><td class="num">2</td><td>Multi-claim turns return "ambiguous" where a definite verdict was expected.</td></tr>
+<tr><td class="num">2</td><td>Single-claim cases return "ambiguous" where "evidenced" or "partial" was expected (one evidenced case, one partial case).</td></tr>
+</tbody>
+</table>
+<p>The failure list is published in the repository as <code>benchmarks/baseline-20261207-fa5cb20.txt</code>. We are stating the baseline as weak, because it is.</p>
+
+<h2>Relationship to other funding</h2>
+<p>The same 12-week scope has also been proposed to the Allodial Foundation as a fixed-price contract at $18,000 (Track 03 of its trace-integrity RFP). That proposal is submitted and awaiting a decision. The two will not both be taken up: if the Allodial contract is awarded, this grant request is withdrawn. A copy of the same scope has been submitted or is being submitted to Lightcone Commons, a service that connects applicants with funders.</p>
+
+<div class="note">
+<strong>Organizational finances.</strong> The LLC has no external runway and no revenue to date. It is funded by its owner. A grant would fund this project specifically and would not replace the owner's operating support.
+</div>
+
+<footer>
+<p>Prepared 2026-12-07 by Cincinnatus Management LLC for the Coefficient Giving capacity-building RFP. Questions: info@cincinnatusmanagement.com.</p>
+</footer>
+</body>
+</html>
