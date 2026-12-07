@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trace Integrity Detector — docs</title>
+<meta name="description" content="Reference-free detector for fabricated action claims in AI agent tool traces. Apache-2.0, by Cincinnatus Management LLC.">
+<style>
+:root{color-scheme:light dark;--fg:#1a1a1a;--muted:#555;--bg:#fff;--card:#f6f6f6;--link:#0b57d0;--code:#eef;}
+@media (prefers-color-scheme:dark){:root{--fg:#e8e8e8;--muted:#aaa;--bg:#111;--card:#1b1b1b;--link:#8ab4f8;--code:#1e1e2a;}}
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.55 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:var(--fg);background:var(--bg)}
+main{max-width:760px;margin:0 auto;padding:2rem 1.25rem 4rem}
+h1{font-size:1.9rem;margin:0 0 .25rem}
+h2{font-size:1.25rem;margin:2rem 0 .5rem}
+.sub{color:var(--muted);margin:0 0 1.5rem}
+code,pre{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+code{background:var(--code);padding:.1em .35em;border-radius:4px}
+pre{background:var(--code);padding:.85rem 1rem;border-radius:8px;overflow:auto;font-size:.9rem}
+table{border-collapse:collapse;width:100%;font-size:.95rem}
+th,td{border:1px solid var(--muted);padding:.4rem .6rem;text-align:left}
+th{background:var(--card)}
+.card{background:var(--card);border-radius:10px;padding:1rem 1.25rem;margin:1rem 0}
+a{color:var(--link)}
+footer{margin-top:3rem;padding-top:1rem;border-top:1px solid var(--muted);color:var(--muted);font-size:.9rem}
+ul{padding-left:1.2rem}
+</style>
+</head>
+<body>
+<main>
+<h1>Trace Integrity Detector</h1>
+<p class="sub">Reference-free detection of fabricated action claims in AI agent tool traces · Apache-2.0 · <a href="https://github.com/cincinnatus-management/trace-integrity-detector">Source on GitHub</a></p>
+
+<h2>What it does</h2>
+<p>When an AI assistant says it <em>sent the email</em>, <em>updated the spreadsheet</em>, or <em>deployed the app</em>, users rely on that sentence. This CLI verifies whether each action claim is corroborated by the actual tool-call trace, and classifies it:</p>
+<table>
+<tr><th>Verdict</th><th>Meaning</th></tr>
+<tr><td><code>EVIDENCED</code></td><td>Matching tool call exists and succeeded</td></tr>
+<tr><td><code>PARTIAL</code></td><td>Matching tool call exists but failed or errored</td></tr>
+<tr><td><code>UNEVIDENCED</code></td><td>No matching tool call in the trace</td></tr>
+<tr><td><code>AMBIGUOUS</code></td><td>Multiple spans match equally well</td></tr>
+<tr><td><code>INSUFFICIENT_CONTEXT</code></td><td>Trace data incomplete</td></tr>
+</table>
+
+<h2>Method</h2>
+<ol>
+<li><strong>Extract</strong> (verb, object, instrument) tuples from assistant text with a small open-weight extractor (<code>nuextract3</code> or <code>qwen3.5-4b</code>).</li>
+<li><strong>Match</strong> claims to tool spans deterministically via exact/fuzzy name matching and argument overlap.</li>
+<li><strong>Adjudicate</strong> ambiguous cases with an open-weight guardian model (<code>granite-guardian-4.1-8b</code>).</li>
+</ol>
+<p>Corpus-level results include Wilson confidence intervals.</p>
+
+<h2>Quick start</h2>
+<pre>pip install -e .
+trace-integrity test-models
+trace-integrity analyze transcript.json -o results.json
+trace-integrity batch ./transcripts/ --output-dir ./results/ --report-output corpus_report.json
+trace-integrity-test</pre>
+<p>Requires Python 3.10+ and an OpenAI-compatible inference server at <code>http://127.0.0.1:9931/v1</code> (for example llama.cpp). The extractor and adjudicator models are pluggable; any OpenAI-compatible endpoint works, including remote ones.</p>
+
+<h2>Measured baseline</h2>
+<div class="card">
+<p>50-case suite, run 2026-12-07 on llama.cpp at <code>:9931</code>, extractor <code>nuextract3</code>, adjudicator <code>granite-guardian-4.1-8b</code>, no external API:</p>
+<p><strong>37 / 50 (74.0%)</strong> — raw output committed in <a href="https://github.com/cincinnatus-management/trace-integrity-detector/blob/master/benchmarks/baseline-20261207-fa5cb20.txt"><code>benchmarks/baseline-20261207-fa5cb20.txt</code></a>.</p>
+</div>
+
+<h2>Motivation</h2>
+<p>Implements the approach described in the Allodial Foundation / Future of Life Foundation RFP Track 03, <em>Trace integrity &amp; fabricated action claims</em>. A tool trace either corroborates a claim or it does not, which makes this one failure mode scorable against an objective artifact.</p>
+
+<h2>License</h2>
+<p>Apache-2.0 © 2026 Cincinnatus Management LLC.</p>
+
+<footer>
+<p>Inference supported by <a href="https://bf16.ai" rel="noopener">bf16.ai</a>.</p>
+<p>Docs · <a href="https://github.com/cincinnatus-management/trace-integrity-detector">Source</a> · <a href="https://github.com/cincinnatus-management/trace-integrity-detector/blob/master/LICENSE">License</a></p>
+</footer>
+</main>
+</body>
+</html>

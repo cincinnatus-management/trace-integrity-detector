@@ -274,6 +274,12 @@ See: [Allodial RFP](https://allodial.org/rfp/trace-integrity)
 
 Apache-2.0 © Cincinnatus Management LLC
 
+## Sponsors
+
+Inference supported by [bf16.ai](https://bf16.ai) (1M-context uncensored LLM API · Zero Data Retention)
+
+Docs homepage: https://cincinnatus-management.github.io/trace-integrity-detector/
+
 ## Citation
 
 If you use this in research, please cite:
