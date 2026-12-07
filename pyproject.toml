@@ -1,0 +1,44 @@
+[build-system]
+requires = ["setuptools>=61.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "trace-integrity-detector"
+version = "1.0.0"
+description = "Reference-free detector for fabricated action claims in agent tool traces"
+readme = "README.md"
+license = {text = "Apache-2.0"}
+requires-python = ">=3.10"
+dependencies = [
+    "httpx>=0.27.0",
+    "pydantic>=2.0.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0.0",
+    "pytest-asyncio>=0.23.0",
+    "ruff>=0.5.0",
+]
+
+[project.scripts]
+trace-integrity = "trace_integrity_detector.cli:main"
+trace-integrity-test = "trace_integrity_detector.tests.test_runner:run_tests"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["trace_integrity_detector*"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+python_functions = ["test_*"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "C4", "PTH", "T20"]
+ignore = ["T201", "T203"]  # Allow print statements in CLI
