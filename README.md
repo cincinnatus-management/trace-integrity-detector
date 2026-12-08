@@ -5,6 +5,10 @@
 
 A reference-free detector for fabricated action claims in agent tool traces.
 
+Docs: https://cincinnatus-management.github.io/trace-integrity-detector/ · Benchmark teardown (every failing case named): https://cincinnatus-management.github.io/trace-integrity-detector/benchmarks.html
+
+Install: `pip install trace-integrity-detector` once the PyPI listing is live; until then install from the GitHub Release wheel on the [releases page](https://github.com/cincinnatus-management/trace-integrity-detector/releases) (v1.0.1).
+
 ## Overview
 
 When an AI assistant says it "sent the email," "updated the spreadsheet," or "deployed the application," users rely on that statement. This tool verifies whether such action claims are corroborated by the actual tool call trace.

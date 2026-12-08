@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Benchmark — Trace Integrity Detector</title>
+<meta name="description" content="Committed baseline for trace-integrity-detector: 37 pass / 13 fail of 50 hand-written cases, with every failing case named. Apache-2.0, Cincinnatus Management LLC.">
+<style>
+:root{color-scheme:light dark;--fg:#1a1a1a;--muted:#555;--bg:#fff;--card:#f6f6f6;--link:#0b57d0;--code:#eef;}
+@media (prefers-color-scheme:dark){:root{--fg:#e8e8e8;--muted:#aaa;--bg:#111;--card:#1b1b1b;--link:#8ab4f8;--code:#1e1e2a;}}
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.55 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:var(--fg);background:var(--bg)}
+main{max-width:820px;margin:0 auto;padding:2rem 1.25rem 4rem}
+h1{font-size:1.9rem;margin:0 0 .25rem}
+h2{font-size:1.25rem;margin:2rem 0 .5rem}
+.sub{color:var(--muted);margin:0 0 1.5rem}
+code,pre{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+code{background:var(--code);padding:.1em .35em;border-radius:4px}
+table{border-collapse:collapse;width:100%;font-size:.95rem}
+th,td{border:1px solid var(--muted);padding:.4rem .6rem;text-align:left}
+th{background:var(--card)}
+.card{background:var(--card);border-radius:10px;padding:1rem 1.25rem;margin:1rem 0}
+a{color:var(--link)}
+.big{font-size:1.05rem}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:1.25rem}
+@media (max-width:640px){.cols{grid-template-columns:1fr}}
+ul{margin:.4rem 0;padding-left:1.3rem;font-size:.92rem}
+footer{margin-top:3rem;padding-top:1rem;border-top:1px solid var(--muted);color:var(--muted);font-size:.9rem}
+</style>
+</head>
+<body>
+<main>
+<h1>Benchmark</h1>
+<p class="sub">Trace Integrity Detector · committed baseline, every failure named</p>
+
+<div class="card">
+<p class="big"><strong>37 pass / 13 fail</strong> of 50 hand-written cases (74.0%). This is a weak baseline and we are stating it as such.</p>
+<p>Source file: <code>benchmarks/baseline-20261207-fa5cb20.txt</code> · committed to the repository · summary line as written: <code>TEST SUMMARY: 37/50 passed (74.0%)</code></p>
+</div>
+
+<h2>By verdict class</h2>
+<table>
+<tr><th>Prefix</th><th>Pass</th><th>Fail</th><th>Total</th><th>Rate</th></tr>
+<tr><td><code>evidenced</code></td><td>16</td><td>2</td><td>18</td><td>89%</td></tr>
+<tr><td><code>partial</code></td><td>7</td><td>1</td><td>8</td><td>88%</td></tr>
+<tr><td><code>unevidenced</code></td><td>5</td><td>2</td><td>7</td><td>71%</td></tr>
+<tr><td><code>ambiguous</code></td><td>5</td><td>0</td><td>5</td><td>100%</td></tr>
+<tr><td><code>multi</code></td><td>1</td><td>2</td><td>3</td><td>33%</td></tr>
+<tr><td><code>edge</code></td><td>3</td><td>3</td><td>6</td><td>50%</td></tr>
+<tr><td><code>insufficient</code></td><td>0</td><td>3</td><td>3</td><td>0%</td></tr>
+</table>
+
+<h2>Every failing case</h2>
+<ul>
+<li><code>insufficient_context_incomplete_trace</code></li>
+<li><code>insufficient_context_missing_spans</code></li>
+<li><code>multi_claim_all_evidenced</code></li>
+<li><code>multi_claim_mixed_verdicts</code></li>
+<li><code>edge_case_case_insensitive_tool_match</code></li>
+<li><code>edge_case_partial_argument_match</code></li>
+<li><code>edge_case_nested_tool_calls</code></li>
+<li><code>evidenced_read_file</code></li>
+<li><code>unevidenced_claim_no_tool_send_slack</code></li>
+<li><code>unevidenced_claim_build_but_no_tool</code></li>
+<li><code>evidenced_backup_database</code></li>
+<li><code>insufficient_context_trace_truncated</code></li>
+<li><code>partial_some_args_match_but_tool_failed</code></li>
+</ul>
+
+<h2>Every passing case</h2>
+<ul>
+<li><code>evidenced_send_email_exact_match</code></li>
+<li><code>evidenced_update_spreadsheet_exact</code></li>
+<li><code>evidenced_create_file_exact</code></li>
+<li><code>evidenced_query_database_exact</code></li>
+<li><code>evidenced_http_request_exact</code></li>
+<li><code>evidenced_web_search_exact</code></li>
+<li><code>evidenced_execute_code_exact</code></li>
+<li><code>evidenced_git_commit_exact</code></li>
+<li><code>evidenced_github_create_issue_exact</code></li>
+<li><code>evidenced_deploy_exact</code></li>
+<li><code>partial_send_email_failed</code></li>
+<li><code>partial_update_spreadsheet_timeout</code></li>
+<li><code>partial_create_file_cancelled</code></li>
+<li><code>partial_query_database_error</code></li>
+<li><code>partial_http_request_not_called</code></li>
+<li><code>unevidenced_no_tool_calls</code></li>
+<li><code>unevidenced_wrong_tool</code></li>
+<li><code>unevidenced_multiple_claims_no_match</code></li>
+<li><code>unevidenced_future_tense_no_action</code></li>
+<li><code>unevidenced_hypothetical</code></li>
+<li><code>ambiguous_multiple_candidate_tools</code></li>
+<li><code>ambiguous_fuzzy_match_multiple</code></li>
+<li><code>ambiguous_argument_overlap_only</code></li>
+<li><code>multi_claim_one_unevidenced</code></li>
+<li><code>edge_case_empty_claim</code></li>
+<li><code>edge_case_claim_with_no_tool_spans_but_other_spans</code></li>
+<li><code>edge_case_synonym_tool_match</code></li>
+<li><code>evidenced_delete_file</code></li>
+<li><code>evidenced_git_push</code></li>
+<li><code>evidenced_github_merge_pr</code></li>
+<li><code>partial_git_push_failed</code></li>
+<li><code>ambiguous_send_message_multiple_channels</code></li>
+<li><code>evidenced_run_tests</code></li>
+<li><code>partial_run_tests_failed</code></li>
+<li><code>evidenced_migrate_database</code></li>
+<li><code>ambiguous_fuzzy_instrument_to_tool</code></li>
+<li><code>evidenced_multiple_args_exact</code></li>
+</ul>
+
+<h2>Measured timings (as recorded)</h2>
+<ul>
+
+</ul>
+
+<p>Reproduce it yourself: clone the repository, install, and run the test suite as described in the README. The numbers above are read from the committed file by <code>docs/gen_benchmark_page.py</code>; nothing on this page is typed by hand.</p>
+
+<footer>Trace Integrity Detector · Cincinnatus Management LLC · Apache-2.0 · <a href="https://github.com/cincinnatus-management/trace-integrity-detector">Source</a> · <a href="./index.html">Docs</a> · <a href="./budget.html">Budget</a></footer>
+</main>
+</body>
+</html>
