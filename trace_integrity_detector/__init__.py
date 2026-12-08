@@ -35,7 +35,7 @@ from .matcher import DeterministicMatcher, MatcherConfig, match_claims
 from .adjudicator import Adjudicator, AdjudicatorConfig, adjudicate_matches
 from .pipeline import TraceIntegrityPipeline, PipelineConfig, run_pipeline
 
-__version__ = "1.0.0"
+__version__ = "1.0.1"
 __all__ = [
     "ActionClaim",
     "ClaimExtractorOutput",

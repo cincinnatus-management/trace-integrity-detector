@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "trace-integrity-detector"
-version = "1.0.0"
+version = "1.0.1"
 description = "Reference-free detector for fabricated action claims in agent tool traces"
 readme = "README.md"
 license = {text = "Apache-2.0"}
