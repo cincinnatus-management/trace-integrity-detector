@@ -270,6 +270,13 @@ This implementation corresponds to the **Allodial Foundation / Future of Life Fo
 
 See: [Allodial RFP](https://allodial.org/rfp/trace-integrity)
 
+## Paid trace-integrity audit
+
+Cincinnatus Management LLC runs this detector against your own agent transcripts and delivers a written report: per-claim verdicts, the false-claim rate, and the tool-trace gaps behind each one.
+
+- Fixed scope: up to 500 transcripts, $450, agreed in writing before work starts and invoiced on delivery.
+- Contact: info@cincinnatusmanagement.com (written requests only).
+
 ## License
 
 Apache-2.0 © Cincinnatus Management LLC

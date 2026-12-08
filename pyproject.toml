@@ -8,11 +8,18 @@ version = "1.0.0"
 description = "Reference-free detector for fabricated action claims in agent tool traces"
 readme = "README.md"
 license = {text = "Apache-2.0"}
+authors = [{name = "Cincinnatus Management LLC", email = "info@cincinnatusmanagement.com"}]
 requires-python = ">=3.10"
 dependencies = [
     "httpx>=0.27.0",
     "pydantic>=2.0.0",
 ]
+
+[project.urls]
+Homepage = "https://github.com/cincinnatus-management/trace-integrity-detector"
+Documentation = "https://cincinnatus-management.github.io/trace-integrity-detector/"
+Source = "https://github.com/cincinnatus-management/trace-integrity-detector"
+"Paid audit" = "https://github.com/cincinnatus-management/trace-integrity-detector#paid-trace-integrity-audit"
 
 [project.optional-dependencies]
 dev = [
