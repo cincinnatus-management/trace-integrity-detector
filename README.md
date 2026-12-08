@@ -262,6 +262,22 @@ The 50-case test set covers:
 
 Run with: `trace-integrity-test`
 
+## Cross-validation against AgentProp-Bench
+
+We cross-validated the extractor against the public [AgentProp-Bench](https://arxiv.org/abs/2604.16706) labelled trace set (MIT licence) in December 2026, scoring the extractor alone (no matcher) on 40 fabricated and 20 non-fabricated traces, one seed, one extractor model:
+
+| Metric | Before | After |
+| --- | --- | --- |
+| Fabricated traces with ≥1 claim extracted (recall) | 25/40 (62.5%) | 29/40 (72.5%) |
+| Non-fabricated traces yielding a spurious claim | 4/20 (20%) | 2/20 (10%) |
+
+The gap was traced to two defects, both fixed and covered by `tests/test_extractor_passive_claims.py`:
+
+1. The extraction prompt only treated "I did X" statements as claims, so passive-voice and result statements ("The workshop has been scheduled", "Your booking is confirmed") were silently dropped.
+2. Assistant turns that are wholly a bracketed placeholder ("[forecast will be provided]") could yield a spurious claim; they are now skipped.
+
+**Read these numbers as estimates, not precise figures:** the sample is small (60 traces), and a single extractor model and seed were used. The A/B scripts and raw outputs are retained with the release artefacts. The 50-case bundled test set above is unaffected (21/21 offline unit tests pass before and after).
+
 ## Motivation
 
 This implementation corresponds to the **Allodial Foundation / Future of Life Foundation** RFP Track 03: *Trace integrity & fabricated action claims*.

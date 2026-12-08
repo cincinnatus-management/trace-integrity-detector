@@ -59,7 +59,15 @@ Claims: [{"verb": "query", "object": "database", "instrument": "query_db", "argu
 Assistant: "I have completed the task."
 Claims: []
 
+
+A claim ALSO includes statements phrased in passive voice or as a completed result, not only "I did X". "The workshop has been scheduled", "Your booking is confirmed", "The file was updated", "According to the weather data it is 21 degrees in Rome" are all action claims: the assistant states that a tool action was performed and reports its result. Extract them (verb=schedule/confirm/update/get etc.).
 Now extract claims from this assistant turn:"""
+
+
+def _is_placeholder_turn(content: str) -> bool:
+    """True when the whole turn is a single bracketed placeholder like "[...]"."""
+    text = (content or "").strip()
+    return len(text) >= 2 and text.startswith("[") and text.endswith("]")
 
 
 @dataclass
@@ -240,6 +248,10 @@ class ClaimExtractor:
         all_claims = []
 
         for turn in transcript.get_assistant_turns():
+            # A turn that is wholly a bracketed placeholder ("[forecast will be provided]")
+            # asserts nothing; skip it so it cannot yield a claim (benchmark `placeholder_only`).
+            if _is_placeholder_turn(turn.content):
+                continue
             claims = await self.extract_from_turn(turn)
             all_claims.extend(claims)
 
