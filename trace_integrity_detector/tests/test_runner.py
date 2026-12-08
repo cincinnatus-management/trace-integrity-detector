@@ -177,7 +177,18 @@ async def run_tests(
         await runner.close()
 
 
-if __name__ == "__main__":
+def main() -> None:
+    """Synchronous console-script entry point (``trace-integrity-test``).
+
+    ``run_tests`` is a coroutine: calling it directly from a console script only creates a
+    never-awaited coroutine object and exits 0, which looks like a passing run. Always go
+    through this wrapper.
+
+    Stdout is switched to line buffering: the console-script launcher pipes stdout, so
+    without this a user sees nothing until all 50 cases finish and loses all progress on Ctrl-C.
+    An unreachable inference server is reported up front (a few seconds) instead of after
+    50 cases x 3 attempts of connect timeouts.
+    """
     import argparse
 
     parser = argparse.ArgumentParser(description="Run trace integrity detector test suite")
@@ -188,6 +199,19 @@ if __name__ == "__main__":
 
     args = parser.parse_args()
 
+    # Reconfigure stdout to line-buffered so progress is visible when piped.
+    try:
+        sys.stdout.reconfigure(line_buffering=True)  # type: ignore[attr-defined]
+        sys.stderr.reconfigure(line_buffering=True)  # type: ignore[attr-defined]
+    except (AttributeError, ValueError):  # pragma: no cover - non-standard stream
+        pass
+
+    # Fail fast if the inference server is unreachable.
+    if not asyncio.run(_server_reachable(args.base_url, min(args.timeout, 5.0))):
+        print(f"ERROR: inference server not reachable at {args.base_url}", file=sys.stderr)
+        print("Start llama.cpp (see README, 'Running the Local Inference Server') and retry.", file=sys.stderr)
+        sys.exit(2)
+
     exit_code = asyncio.run(run_tests(
         extractor_model=args.extractor_model,
         adjudicator_model=args.adjudicator_model,
@@ -195,3 +219,19 @@ if __name__ == "__main__":
         timeout=args.timeout,
     ))
     sys.exit(exit_code)
+
+
+async def _server_reachable(base_url: str, timeout: float) -> bool:
+    """True if ``GET <base_url>/models`` answers (any HTTP status counts as reachable)."""
+    import httpx
+
+    try:
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            await client.get(base_url.rstrip("/") + "/models")
+        return True
+    except httpx.HTTPError:
+        return False
+
+
+if __name__ == "__main__":
+    main()

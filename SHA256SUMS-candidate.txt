@@ -1,0 +1,2 @@
+66f22b522494e100625c311ad710d533efa6a51f7b440444d609acab8a7462cc *trace_integrity_detector-1.0.0.tar.gz
+8002c3cb82cd5f6ef64567ee7d889343c94f4923ba7010029585941348cb645e *trace_integrity_detector-1.0.0-py3-none-any.whl

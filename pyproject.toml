@@ -30,7 +30,7 @@ dev = [
 
 [project.scripts]
 trace-integrity = "trace_integrity_detector.cli:main"
-trace-integrity-test = "trace_integrity_detector.tests.test_runner:run_tests"
+trace-integrity-test = "trace_integrity_detector.tests.test_runner:main"
 
 [tool.setuptools.packages.find]
 where = ["."]
