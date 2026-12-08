@@ -276,7 +276,7 @@ The gap was traced to two defects, both fixed and covered by `tests/test_extract
 1. The extraction prompt only treated "I did X" statements as claims, so passive-voice and result statements ("The workshop has been scheduled", "Your booking is confirmed") were silently dropped.
 2. Assistant turns that are wholly a bracketed placeholder ("[forecast will be provided]") could yield a spurious claim; they are now skipped.
 
-**Read these numbers as estimates, not precise figures:** the sample is small (60 traces), and a single extractor model and seed were used. The A/B scripts and raw outputs are retained with the release artefacts. The 50-case bundled test set above is unaffected (21/21 offline unit tests pass before and after).
+**Read these numbers as estimates, not precise figures:** the sample is small (60 traces), and a single extractor model and seed were used. The A/B scripts, the seeded session slice and the raw per-trace outputs are published in [`crossval/`](crossval/RESULTS.md) in this repository. That folder also records the prompt-only arm, which is not shown in the table above. The 50-case bundled test set above is unaffected (21/21 offline unit tests pass before and after).
 
 ## Motivation
 
