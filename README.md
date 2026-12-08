@@ -7,7 +7,13 @@ A reference-free detector for fabricated action claims in agent tool traces.
 
 Docs: https://cincinnatus-management.github.io/trace-integrity-detector/ · Benchmark teardown (every failing case named): https://cincinnatus-management.github.io/trace-integrity-detector/benchmarks.html
 
-Install: `pip install trace-integrity-detector` once the PyPI listing is live; until then install from the GitHub Release wheel on the [releases page](https://github.com/cincinnatus-management/trace-integrity-detector/releases) (v1.0.1).
+Install (v1.0.1, from the [GitHub Release](https://github.com/cincinnatus-management/trace-integrity-detector/releases/tag/v1.0.1) wheel):
+
+```
+pip install https://github.com/cincinnatus-management/trace-integrity-detector/releases/download/v1.0.1/trace_integrity_detector-1.0.1-py3-none-any.whl
+```
+
+or straight from git: `pip install git+https://github.com/cincinnatus-management/trace-integrity-detector.git@v1.0.1`. A PyPI listing (`pip install trace-integrity-detector`) is not published yet; this README will link it once it exists.
 
 ## Overview
 
