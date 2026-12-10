@@ -26,6 +26,8 @@ from trace_integrity_detector.schemas import (
     ToolSpanSet,
     SpanStatus,
     VerdictClass,
+    AdjudicatorOutput,
+    ClaimExtractorOutput,
 )
 
 
@@ -274,3 +276,171 @@ def test_runner_per_case_timeout_is_an_infrastructure_error() -> None:
     assert result.error is not None and result.error.startswith("INFRASTRUCTURE ERROR")
     assert "timed out" in result.error
     assert result.actual == []
+
+
+# --------------------------------------------------------------------------
+# Two-pass ordering: every extraction runs before any adjudication
+# --------------------------------------------------------------------------
+
+def test_run_all_groups_model_calls_by_pass() -> None:
+    """The suite issues all extractor calls first, then all adjudicator calls.
+
+    Interleaving reloads a different model on every case; on a GPU that cannot hold
+    both models that evicts every other caller between cases.
+    """
+    from trace_integrity_detector.tests.test_cases import get_test_cases
+
+    order: list[str] = []
+
+    async def _go():
+        runner = TestRunner()
+        try:
+            cases = get_test_cases()[:4]
+
+            async def fake_extract_and_match(test_case):
+                order.append(f"extract:{test_case.name}")
+                runner.pipeline.extractor.last_error = "extractor HTTP 503 from nuextract3"
+                return ClaimExtractorOutput(claims=[], transcript_id=test_case.name,
+                                            extractor_model="fake", extractor_version="0",
+                                            extraction_time_ms=1), []
+
+            async def fake_adjudicate(test_case, extractor_output, match_results):
+                order.append(f"adjudicate:{test_case.name}")
+                raise AssertionError("no extractor output, so adjudication must be skipped")
+
+            runner._extract_and_match = fake_extract_and_match  # type: ignore[method-assign]
+            runner._adjudicate = fake_adjudicate  # type: ignore[method-assign]
+            results = await runner.run_all(cases)
+            return results
+        finally:
+            await runner.close()
+
+    results = asyncio.run(_go())
+    names = [c.name for c in get_test_cases()[:4]]
+    assert order[:4] == [f"extract:{n}" for n in names], "every extractor call must come first"
+    assert order[4:] == [f"adjudicate:{n}" for n in names], "then every adjudicator call"
+    assert len(order) == 8, "one extract and one adjudicate per case"
+    assert all(r.passed is False for r in results)
+    assert all(r.error and r.error.startswith("INFRASTRUCTURE ERROR") for r in results)
+
+
+def test_run_all_reports_extraction_timeout_as_infrastructure_error() -> None:
+    """A case that hangs in pass 1 is an infra error, and pass 2 still runs for it."""
+    from trace_integrity_detector.tests.test_cases import get_test_cases
+
+    async def _go():
+        runner = TestRunner(per_case_timeout=0.05)
+        try:
+            cases = get_test_cases()[:2]
+
+            async def slow_extract(test_case):
+                await asyncio.sleep(5)
+                return None, []
+
+            async def never_adjudicate(test_case, extractor_output, match_results):
+                raise AssertionError("timed-out extraction must not be adjudicated")
+
+            runner._extract_and_match = slow_extract  # type: ignore[method-assign]
+            runner._adjudicate = never_adjudicate  # type: ignore[method-assign]
+            return await runner.run_all(cases)
+        finally:
+            await runner.close()
+
+    results = asyncio.run(_go())
+    assert len(results) == 2
+    for r in results:
+        assert r.error is not None and r.error.startswith("INFRASTRUCTURE ERROR")
+        assert "timed out in extraction" in r.error
+        assert r.actual == []
+
+
+def test_run_all_scores_each_case_on_its_own_transcript() -> None:
+    """Pass 2 must score case N against case N's own extraction, not a neighbour's."""
+    from trace_integrity_detector.tests.test_cases import get_test_cases
+
+    async def _go():
+        runner = TestRunner()
+        try:
+            cases = get_test_cases()[:3]
+
+            async def fake_extract_and_match(test_case):
+                # Stand-in extraction: carries the case's own name through to pass 2.
+                return ClaimExtractorOutput(
+                    claims=[], transcript_id=test_case.name, extractor_model="fake",
+                    extractor_version="0", extraction_time_ms=1,
+                ), []
+
+            async def fake_adjudicate(test_case, extractor_output, match_results):
+                assert extractor_output.transcript_id == test_case.name, (
+                    "case scored against another case's extraction"
+                )
+                return AdjudicatorOutput(verdicts=[], adjudicator_model="fake", adjudicator_version="0",
+                                         adjudication_time_ms=0)
+
+            runner._extract_and_match = fake_extract_and_match  # type: ignore[method-assign]
+            runner._adjudicate = fake_adjudicate  # type: ignore[method-assign]
+            return await runner.run_all(cases)
+        finally:
+            await runner.close()
+
+    results = asyncio.run(_go())
+    assert [r.test_name for r in results] == [c.name for c in get_test_cases()[:3]]
+
+
+@_no_sleep
+def test_run_all_reports_a_refused_extractor_as_infrastructure_error() -> None:
+    """End to end through the two-pass runner: a 503 from the extractor is infra, not a miss."""
+    from trace_integrity_detector.tests.test_cases import get_test_cases
+
+    async def _go():
+        runner = TestRunner()
+        runner.pipeline.extractor._client = httpx.AsyncClient(transport=_RefusedTransport())
+        try:
+            cases = [c for c in get_test_cases() if c.expected_verdicts][:3]
+            return await runner.run_all(cases)
+        finally:
+            await runner.close()
+
+    results = asyncio.run(_go())
+    assert len(results) == 3
+    for r in results:
+        assert r.passed is False
+        assert r.error is not None and r.error.startswith("INFRASTRUCTURE ERROR")
+        assert "503" in r.error and "nuextract3" in r.error
+
+
+def test_run_all_does_not_carry_an_error_into_the_next_case() -> None:
+    """A refusal on case 1 must not relabel case 2, whose model call succeeded."""
+    from trace_integrity_detector.tests.test_cases import get_test_cases
+
+    async def _go():
+        runner = TestRunner()
+        try:
+            cases = [c for c in get_test_cases() if c.expected_verdicts][:2]
+
+            async def flaky_extract(test_case):
+                if test_case is cases[0]:
+                    runner.pipeline.extractor.last_error = "extractor HTTP 503 from nuextract3"
+                    return ClaimExtractorOutput(claims=[], transcript_id=test_case.name,
+                                                extractor_model="fake", extractor_version="0",
+                                                extraction_time_ms=1), []
+                runner.pipeline.extractor.last_error = None
+                return ClaimExtractorOutput(claims=[], transcript_id=test_case.name,
+                                            extractor_model="fake", extractor_version="0",
+                                            extraction_time_ms=1), []
+
+            async def fake_adjudicate(test_case, extractor_output, match_results):
+                runner.pipeline.adjudicator.last_error = None
+                return AdjudicatorOutput(verdicts=[], adjudicator_model="fake",
+                                         adjudicator_version="0", adjudication_time_ms=0)
+
+            runner._extract_and_match = flaky_extract  # type: ignore[method-assign]
+            runner._adjudicate = fake_adjudicate  # type: ignore[method-assign]
+            return await runner.run_all(cases)
+        finally:
+            await runner.close()
+
+    first, second = asyncio.run(_go())
+    assert first.error is not None and first.error.startswith("INFRASTRUCTURE ERROR")
+    assert second.error is not None and not second.error.startswith("INFRASTRUCTURE ERROR")
+    assert "Claim count mismatch" in second.error

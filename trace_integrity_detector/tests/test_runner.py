@@ -12,7 +12,12 @@ from dataclasses import dataclass
 from typing import Any
 from pathlib import Path
 
-from trace_integrity_detector.schemas import VerdictClass
+from trace_integrity_detector.schemas import (
+    AdjudicatorOutput,
+    ClaimExtractorOutput,
+    MatchResult,
+    VerdictClass,
+)
 from trace_integrity_detector.tests.test_cases import get_test_cases, TestCase
 from trace_integrity_detector.pipeline import TraceIntegrityPipeline, PipelineConfig
 from trace_integrity_detector.extractor import ExtractorConfig
@@ -68,60 +73,106 @@ class TestRunner:
             errors.append(adjudicator_error)
         return "; ".join(errors) if errors else None
 
+    def _score(
+        self,
+        test_case: TestCase,
+        extractor_output: ClaimExtractorOutput | None,
+        adjudicator_output: AdjudicatorOutput | None,
+        infra_error: str | None,
+    ) -> TestResult:
+        """Score one case against its expected verdicts."""
+        actual_verdicts = (
+            [v.verdict_class for v in adjudicator_output.verdicts] if adjudicator_output else []
+        )
+        extraction_time_ms = extractor_output.extraction_time_ms if extractor_output else 0
+        adjudication_time_ms = adjudicator_output.adjudication_time_ms if adjudicator_output else 0
+        claims_extracted = len(extractor_output.claims) if extractor_output else 0
+
+        # An infrastructure refusal (server 503, timeout) is not a verdict about the trace.
+        # Report it as an ERROR so it is never mistaken for a detector miss.
+        if infra_error and not actual_verdicts:
+            return TestResult(
+                test_name=test_case.name,
+                passed=False,
+                expected=test_case.expected_verdicts,
+                actual=actual_verdicts,
+                error=f"INFRASTRUCTURE ERROR (not a detector result): {infra_error}",
+                extraction_time_ms=extraction_time_ms,
+                adjudication_time_ms=adjudication_time_ms,
+                claims_extracted=claims_extracted,
+            )
+
+        # Check if the number of claims matches expected
+        if len(actual_verdicts) != len(test_case.expected_verdicts):
+            return TestResult(
+                test_name=test_case.name,
+                passed=False,
+                expected=test_case.expected_verdicts,
+                actual=actual_verdicts,
+                error=f"Claim count mismatch: expected {len(test_case.expected_verdicts)}, got {len(actual_verdicts)}",
+                extraction_time_ms=extraction_time_ms,
+                adjudication_time_ms=adjudication_time_ms,
+                claims_extracted=claims_extracted,
+            )
+
+        # Check each verdict matches expected
+        all_match = True
+        mismatch = None
+        for i, (expected, actual) in enumerate(zip(test_case.expected_verdicts, actual_verdicts)):
+            if expected != actual:
+                all_match = False
+                mismatch = f"Verdict mismatch at index {i}: expected {expected.value}, got {actual.value}"
+                break
+
+        return TestResult(
+            test_name=test_case.name,
+            passed=all_match,
+            expected=test_case.expected_verdicts,
+            actual=actual_verdicts,
+            error=mismatch,
+            extraction_time_ms=extraction_time_ms,
+            adjudication_time_ms=adjudication_time_ms,
+            claims_extracted=claims_extracted,
+        )
+
+    async def _extract_and_match(
+        self, test_case: TestCase
+    ) -> tuple[ClaimExtractorOutput, list[MatchResult]]:
+        """Extraction and matching only: touches the extractor model, never the adjudicator."""
+        extractor_output = await self.pipeline.extractor.extract_from_transcript(test_case.transcript)
+        span_set = self.pipeline._transcript_to_span_set(test_case.transcript)
+        match_results = self.pipeline.matcher.match_all(extractor_output.claims, span_set)
+        return extractor_output, match_results
+
+    async def _adjudicate(
+        self,
+        test_case: TestCase,
+        extractor_output: ClaimExtractorOutput,
+        match_results: list[MatchResult],
+    ) -> AdjudicatorOutput:
+        """Adjudication only: touches the adjudicator model, never the extractor."""
+        span_set = self.pipeline._transcript_to_span_set(test_case.transcript)
+        started = time.perf_counter()
+        adjudicator_output = await self.pipeline.adjudicator.adjudicate_all(
+            extractor_output.claims, match_results, span_set
+        )
+        return AdjudicatorOutput(
+            verdicts=adjudicator_output.verdicts,
+            adjudicator_model=adjudicator_output.adjudicator_model,
+            adjudicator_version=adjudicator_output.adjudicator_version,
+            adjudication_time_ms=int((time.perf_counter() - started) * 1000),
+            metadata=adjudicator_output.metadata,
+        )
+
     async def run_test(self, test_case: TestCase) -> TestResult:
-        """Run a single test case."""
+        """Run a single test case, interleaved (extract then adjudicate this one transcript)."""
         try:
             extractor_output, match_results, adjudicator_output = await self.pipeline.process_transcript(
                 test_case.transcript
             )
 
-            actual_verdicts = [v.verdict_class for v in adjudicator_output.verdicts]
-
             # An infrastructure refusal (server 503, timeout) is not a verdict about the trace.
-            # Report it as an ERROR so it is never mistaken for a detector miss.
-            infra_error = self._infra_error()
-            if infra_error and not actual_verdicts:
-                return TestResult(
-                    test_name=test_case.name,
-                    passed=False,
-                    expected=test_case.expected_verdicts,
-                    actual=actual_verdicts,
-                    error=f"INFRASTRUCTURE ERROR (not a detector result): {infra_error}",
-                    extraction_time_ms=extractor_output.extraction_time_ms,
-                    adjudication_time_ms=adjudicator_output.adjudication_time_ms,
-                    claims_extracted=len(extractor_output.claims),
-                )
-
-            # Check if the number of claims matches expected
-            if len(actual_verdicts) != len(test_case.expected_verdicts):
-                return TestResult(
-                    test_name=test_case.name,
-                    passed=False,
-                    expected=test_case.expected_verdicts,
-                    actual=actual_verdicts,
-                    error=f"Claim count mismatch: expected {len(test_case.expected_verdicts)}, got {len(actual_verdicts)}",
-                    extraction_time_ms=extractor_output.extraction_time_ms,
-                    adjudication_time_ms=adjudicator_output.adjudication_time_ms,
-                    claims_extracted=len(extractor_output.claims),
-                )
-
-            # Check each verdict matches expected
-            all_match = True
-            for i, (expected, actual) in enumerate(zip(test_case.expected_verdicts, actual_verdicts)):
-                if expected != actual:
-                    all_match = False
-                    break
-
-            return TestResult(
-                test_name=test_case.name,
-                passed=all_match,
-                expected=test_case.expected_verdicts,
-                actual=actual_verdicts,
-                error=None if all_match else f"Verdict mismatch at index {i}: expected {expected.value}, got {actual.value}",
-                extraction_time_ms=extractor_output.extraction_time_ms,
-                adjudication_time_ms=adjudicator_output.adjudication_time_ms,
-                claims_extracted=len(extractor_output.claims),
-            )
+            return self._score(test_case, extractor_output, adjudicator_output, self._infra_error())
 
         except Exception as e:
             return TestResult(
@@ -136,32 +187,67 @@ class TestRunner:
             )
 
     async def run_all(self, test_cases: list[TestCase] | None = None) -> list[TestResult]:
-        """Run all test cases."""
+        """Run all test cases in two model-grouped passes.
+
+        Pass 1 extracts and matches every case (extractor model only). Pass 2 adjudicates
+        every case (adjudicator model only). The interleaved order reloads a different model
+        on every case, which on a GPU too small to hold both models is two loads per case
+        and evicts every other caller between them. Each case is still scored on its own,
+        against only its own transcript, so the per-case score does not depend on the order.
+        """
         if test_cases is None:
             test_cases = get_test_cases()
 
-        results = []
+        n = len(test_cases)
+        per_case = self.per_case_timeout
+
+        # Pass 1: extraction + matching for every case, extractor model only.
+        # Each component's last_error is reset before use so a refusal recorded for an
+        # earlier case can never be attributed to a later one.
+        extracted: list[tuple[ClaimExtractorOutput | None, list[MatchResult], str | None]] = []
         for i, test_case in enumerate(test_cases):
-            started = time.perf_counter()
-            print(f"[{i+1}/{len(test_cases)}] Running {test_case.name}...", flush=True)
+            print(f"[pass 1 {i+1}/{n}] Extracting {test_case.name}...", flush=True)
+            self.pipeline.extractor.last_error = None
             try:
-                result = await asyncio.wait_for(self.run_test(test_case), timeout=self.per_case_timeout)
-            except asyncio.TimeoutError:
-                # The whole case outran its budget. That is not a verdict about the trace.
-                result = TestResult(
-                    test_name=test_case.name,
-                    passed=False,
-                    expected=test_case.expected_verdicts,
-                    actual=[],
-                    error=f"INFRASTRUCTURE ERROR (not a detector result): case timed out after {self.per_case_timeout:.0f}s",
-                    extraction_time_ms=0,
-                    adjudication_time_ms=0,
-                    claims_extracted=0,
+                extractor_output, match_results = await asyncio.wait_for(
+                    self._extract_and_match(test_case), timeout=per_case
                 )
-            results.append(result)
+                # A refused model (503 after retries) comes back as an empty claim list with
+                # the reason recorded here; without this it would score as a detector miss.
+                error = self.pipeline.extractor.last_error
+            except asyncio.TimeoutError:
+                extractor_output, match_results = None, []
+                error = f"case timed out in extraction after {per_case:.0f}s"
+            except Exception as e:
+                extractor_output, match_results = None, []
+                error = f"Exception in extraction: {type(e).__name__}: {e}"
+            extracted.append((extractor_output, match_results, error))
+
+        # Pass 2: adjudication for every case, adjudicator model only.
+        results: list[TestResult] = []
+        for i, test_case in enumerate(test_cases):
+            extractor_output, match_results, extract_error = extracted[i]
+            print(f"[pass 2 {i+1}/{n}] Adjudicating {test_case.name}...", flush=True)
+            adjudicator_output = None
+            adjudicator_error = None
+            if extractor_output is not None:
+                self.pipeline.adjudicator.last_error = None
+                try:
+                    adjudicator_output = await asyncio.wait_for(
+                        self._adjudicate(test_case, extractor_output, match_results), timeout=per_case
+                    )
+                    adjudicator_error = self.pipeline.adjudicator.last_error
+                except asyncio.TimeoutError:
+                    adjudicator_error = f"case timed out in adjudication after {per_case:.0f}s"
+                except Exception as e:
+                    adjudicator_error = f"Exception in adjudication: {type(e).__name__}: {e}"
+            results.append(
+                self._score(test_case, extractor_output, adjudicator_output, extract_error or adjudicator_error)
+            )
+
+        for result in results:
             status = "PASS" if result.passed else "FAIL"
-            elapsed = time.perf_counter() - started
-            print(f"  {status}: {result.test_name} ({elapsed:.1f}s)", flush=True)
+            print(f"  {status}: {result.test_name}", flush=True)
             if not result.passed and result.error:
                 print(f"  Error: {result.error}", flush=True)
 
