@@ -60,8 +60,13 @@ trace-integrity-test</pre>
 
 <h2>Measured baseline</h2>
 <div class="card">
-<p>50-case suite, run 2026-12-07 on llama.cpp at <code>:9931</code>, extractor <code>nuextract3</code>, adjudicator <code>granite-guardian-4.1-8b</code>, no external API:</p>
-<p><strong>37 / 50 (74.0%)</strong> — raw output committed in <a href="https://github.com/cincinnatus-management/trace-integrity-detector/blob/master/benchmarks/baseline-20261207-fa5cb20.txt"><code>benchmarks/baseline-20261207-fa5cb20.txt</code></a>.</p>
+<p>Latest full run of the 50-case suite: <strong>49 / 50 (98.0%)</strong>, on 2026-12-10, code at commit <code>1ae7c52</code>, extractor <code>nuextract3</code>, adjudicator <code>granite-guardian-4.1-8b</code>, local llama.cpp at <code>:9931</code>, no external API.</p>
+<p>Conditions matter: the detector ran alone on an otherwise idle endpoint, and the same result reproduced twice. With the endpoint shared with other model jobs, the same code scored <strong>39 / 50 (78.0%)</strong>, and 10 of those 11 misses were HTTP 503 refusals or timeouts from the endpoint, not detector errors. One case (<code>edge_case_nested_tool_calls</code>) fails in every run.</p>
+<p>Run logs, verbatim: <a href="https://github.com/cincinnatus-management/trace-integrity-detector/tree/master/benchmarks/selftest-runs"><code>benchmarks/selftest-runs/</code></a>.</p>
+</div>
+
+<div class="card">
+<p>Earlier baseline, 2026-12-07, same suite and models: <strong>37 / 50 (74.0%)</strong> — raw output committed in <a href="https://github.com/cincinnatus-management/trace-integrity-detector/blob/master/benchmarks/baseline-20261207-fa5cb20.txt"><code>benchmarks/baseline-20261207-fa5cb20.txt</code></a>.</p>
 </div>
 
 <h2>Motivation</h2>

@@ -51,9 +51,8 @@ multi-turn agent environment) while still targeting a safety-relevant capability
 No private holdout split exists yet, no container (Harbor) packaging exists, and there is no
 multi-model frontier leaderboard. The 50-case set is hand-written. The AgentProp-Bench labels are
 produced by a rule and an LLM judge, not by humans. Nothing in this document is a claim that any
-frontier model has been scored. The benchmark page at `docs/benchmarks.html` currently shows the
-older 37/50 baseline; the 49/50 run log is staged on the build host and has not yet been
-committed to the repository.
+frontier model has been scored. The teardown page at `docs/benchmarks.html` still shows the older
+37/50 baseline; the 49/50 runs are published as verbatim logs in `benchmarks/selftest-runs/`.
 
 ## 6. What funding would build
 
