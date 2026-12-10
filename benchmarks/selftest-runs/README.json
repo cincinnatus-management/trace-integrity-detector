@@ -1,0 +1,16 @@
+{
+  "what": "self-test run logs for trace-integrity-detector, copied verbatim from the build host",
+  "suite": "trace_integrity_detector/tests/test_cases.py (50 hand-written cases, five verdict classes)",
+  "endpoint": "http://127.0.0.1:9931/v1 (local llama.cpp, no external API)",
+  "extractor": "nuextract3",
+  "adjudicator": "granite-guardian-4.1-8b",
+  "code_under_test": "master 1ae7c52 (all five CODE_ID hashes printed inside each log)",
+  "grader": "deterministic, in the repository (trace_integrity_detector/tests/test_runner.py)",
+  "runs": [
+    {"file": "selftest-run-20261210T1904Z-idle.out", "result": "49/50 (98.0%)", "infra_errors": 0, "endpoint": "idle", "failing_case": "edge_case_nested_tool_calls"},
+    {"file": "selftest-run-20261210T1911Z-shared.out", "result": "39/50 (78.0%)", "infra_errors": "10 of 11 misses were HTTP 503 admission refusals or read timeouts, not detector errors", "endpoint": "shared with other model jobs", "failing_case": "edge_case_nested_tool_calls"},
+    {"file": "selftest-run-20261210T2004Z-idle.out", "result": "49/50 (98.0%)", "infra_errors": 0, "endpoint": "idle", "failing_case": "edge_case_nested_tool_calls", "wall_seconds": 779, "exit": 0}
+  ],
+  "how_to_read": "98.0% reproduces only when the endpoint is otherwise idle. On the cases where the endpoint answered in the shared run, 39 of 40 matched. The same one case (edge_case_nested_tool_calls) fails in every run regardless of load. Results depend on the endpoint load, the extractor model and the run; they are one host's measurement, not a published standard.",
+  "not_a_receivable": true
+}
