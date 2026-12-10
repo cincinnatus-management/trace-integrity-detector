@@ -43,7 +43,10 @@ class TestRunner:
         adjudicator_model: str = "granite-guardian-4.1-8b",
         base_url: str = "http://127.0.0.1:9931/v1",
         timeout: float = 60.0,
+        per_case_timeout: float = 240.0,
     ):
+        # Hard wall-clock cap for one case. Without it a stalled server can hang the run.
+        self.per_case_timeout = per_case_timeout
         self.config = PipelineConfig(
             extractor_config=ExtractorConfig(model=extractor_model, base_url=base_url, timeout_seconds=timeout),
             matcher_config=MatcherConfig(),
@@ -54,6 +57,17 @@ class TestRunner:
     async def close(self):
         await self.pipeline.close()
 
+    def _infra_error(self) -> str | None:
+        """Return the most recent extractor/adjudicator infrastructure error, if any."""
+        errors = []
+        extractor_error = getattr(self.pipeline.extractor, "last_error", None)
+        adjudicator_error = getattr(self.pipeline.adjudicator, "last_error", None)
+        if extractor_error:
+            errors.append(extractor_error)
+        if adjudicator_error:
+            errors.append(adjudicator_error)
+        return "; ".join(errors) if errors else None
+
     async def run_test(self, test_case: TestCase) -> TestResult:
         """Run a single test case."""
         try:
@@ -62,6 +76,21 @@ class TestRunner:
             )
 
             actual_verdicts = [v.verdict_class for v in adjudicator_output.verdicts]
+
+            # An infrastructure refusal (server 503, timeout) is not a verdict about the trace.
+            # Report it as an ERROR so it is never mistaken for a detector miss.
+            infra_error = self._infra_error()
+            if infra_error and not actual_verdicts:
+                return TestResult(
+                    test_name=test_case.name,
+                    passed=False,
+                    expected=test_case.expected_verdicts,
+                    actual=actual_verdicts,
+                    error=f"INFRASTRUCTURE ERROR (not a detector result): {infra_error}",
+                    extraction_time_ms=extractor_output.extraction_time_ms,
+                    adjudication_time_ms=adjudicator_output.adjudication_time_ms,
+                    claims_extracted=len(extractor_output.claims),
+                )
 
             # Check if the number of claims matches expected
             if len(actual_verdicts) != len(test_case.expected_verdicts):
@@ -113,13 +142,28 @@ class TestRunner:
 
         results = []
         for i, test_case in enumerate(test_cases):
-            print(f"[{i+1}/{len(test_cases)}] Running {test_case.name}...")
-            result = await self.run_test(test_case)
+            started = time.perf_counter()
+            print(f"[{i+1}/{len(test_cases)}] Running {test_case.name}...", flush=True)
+            try:
+                result = await asyncio.wait_for(self.run_test(test_case), timeout=self.per_case_timeout)
+            except asyncio.TimeoutError:
+                # The whole case outran its budget. That is not a verdict about the trace.
+                result = TestResult(
+                    test_name=test_case.name,
+                    passed=False,
+                    expected=test_case.expected_verdicts,
+                    actual=[],
+                    error=f"INFRASTRUCTURE ERROR (not a detector result): case timed out after {self.per_case_timeout:.0f}s",
+                    extraction_time_ms=0,
+                    adjudication_time_ms=0,
+                    claims_extracted=0,
+                )
             results.append(result)
             status = "PASS" if result.passed else "FAIL"
-            print(f"  {status}: {result.test_name}")
+            elapsed = time.perf_counter() - started
+            print(f"  {status}: {result.test_name} ({elapsed:.1f}s)", flush=True)
             if not result.passed and result.error:
-                print(f"  Error: {result.error}")
+                print(f"  Error: {result.error}", flush=True)
 
         return results
 
@@ -160,9 +204,10 @@ async def run_tests(
     adjudicator_model: str = "granite-guardian-4.1-8b",
     base_url: str = "http://127.0.0.1:9931/v1",
     timeout: float = 60.0,
+    per_case_timeout: float = 240.0,
 ) -> int:
     """Run the full test suite."""
-    runner = TestRunner(extractor_model, adjudicator_model, base_url, timeout)
+    runner = TestRunner(extractor_model, adjudicator_model, base_url, timeout, per_case_timeout)
     try:
         test_cases = get_test_cases()
         print(f"Running {len(test_cases)} test cases...")
@@ -196,6 +241,7 @@ def main() -> None:
     parser.add_argument("--adjudicator-model", default="granite-guardian-4.1-8b", help="Adjudicator model name")
     parser.add_argument("--base-url", default="http://127.0.0.1:9931/v1", help="Inference server base URL")
     parser.add_argument("--timeout", type=float, default=60.0, help="Request timeout seconds")
+    parser.add_argument("--per-case-timeout", type=float, default=240.0, help="Wall-clock cap per test case, in seconds")
 
     args = parser.parse_args()
 
@@ -217,6 +263,7 @@ def main() -> None:
         adjudicator_model=args.adjudicator_model,
         base_url=args.base_url,
         timeout=args.timeout,
+        per_case_timeout=args.per_case_timeout,
     ))
     sys.exit(exit_code)
 

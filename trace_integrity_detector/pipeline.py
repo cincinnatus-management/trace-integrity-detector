@@ -99,6 +99,9 @@ class TraceIntegrityPipeline:
             trace_id=transcript.transcript_id,
             transcript_id=transcript.transcript_id,
             session_id=transcript.session_id,
+            # Carry the trace's own status flags so the adjudicator can recognise an
+            # incomplete capture instead of treating the surviving spans as the whole story.
+            metadata=dict(transcript.metadata or {}),
         )
 
     async def process_transcript(self, transcript: Transcript) -> tuple[ClaimExtractorOutput, list[MatchResult], AdjudicatorOutput]:

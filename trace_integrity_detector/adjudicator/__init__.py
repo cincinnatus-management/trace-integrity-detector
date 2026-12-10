@@ -59,6 +59,9 @@ class AdjudicatorConfig:
     timeout_seconds: float = 120.0
     adjudicator_version: str = "1.0.0"
     only_adjudicate_ambiguous: bool = True  # Only adjudicate AMBIGUOUS/LOW confidence matches
+    # A trace whose own session id / metadata carries one of these markers declares itself
+    # incomplete, so no claim in it can be settled from the spans that survived.
+    incomplete_trace_markers: tuple[str, ...] = ("incomplete", "truncated", "missing_spans")
 
 
 class Adjudicator:
@@ -67,6 +70,9 @@ class Adjudicator:
     def __init__(self, config: AdjudicatorConfig | None = None):
         self.config = config or AdjudicatorConfig()
         self._client: httpx.AsyncClient | None = None
+        # Last infrastructure failure. Lets callers tell a real fallback verdict (model answered
+        # nothing usable) from one produced only because the server refused or timed out.
+        self.last_error: str | None = None
 
     async def _get_client(self) -> httpx.AsyncClient:
         if self._client is None:
@@ -232,6 +238,22 @@ class Adjudicator:
             span_ids=match_result.span_ids,
         )
 
+    def _incomplete_trace_signal(self, span_set: ToolSpanSet) -> str | None:
+        """Return the signal that marks this trace as incomplete, or None if it is not marked."""
+        markers = self.config.incomplete_trace_markers
+        signals = []
+        if span_set.session_id:
+            signals.append(("session_id", str(span_set.session_id)))
+        for key in ("trace_status", "capture_status", "incomplete", "truncated"):
+            value = span_set.metadata.get(key)
+            if value:
+                signals.append((key, str(value)))
+        for key, value in signals:
+            lowered = value.lower()
+            if any(marker in lowered for marker in markers):
+                return f"{key}={value}"
+        return None
+
     async def adjudicate_match(
         self,
         claim: ActionClaim,
@@ -239,6 +261,25 @@ class Adjudicator:
         span_set: ToolSpanSet,
     ) -> Verdict:
         """Adjudicate a single claim-span match."""
+        # A trace that declares itself incomplete cannot settle any claim: the span that would
+        # confirm or refute it may simply not have been captured. Say so instead of issuing a
+        # verdict the missing spans could overturn.
+        incomplete_signal = self._incomplete_trace_signal(span_set)
+        if incomplete_signal is not None:
+            return Verdict(
+                claim=claim,
+                verdict_class=VerdictClass.INSUFFICIENT_CONTEXT,
+                matched_spans=[],
+                match_result=match_result,
+                adjudicator_reasoning=(
+                    f"Trace is marked incomplete ({incomplete_signal}); "
+                    "verdict cannot be determined from the captured spans"
+                ),
+                confidence=0.9,
+                span_ids=[],
+                metadata={"incomplete_trace_signal": incomplete_signal},
+            )
+
         # Skip adjudication for high-confidence deterministic matches if configured
         if self.config.only_adjudicate_ambiguous:
             if match_result.confidence == MatchConfidence.HIGH and not match_result.is_ambiguous:
@@ -264,9 +305,11 @@ class Adjudicator:
 
         client = await self._get_client()
         prompt = self._build_adjudication_prompt(claim, match_result, span_set)
+        self.last_error = None
 
-        # Retry on model loading errors (503)
-        for attempt in range(3):
+        # Retry on model loading errors (503); a shared router can take over a minute to load a model.
+        max_attempts = 6
+        for attempt in range(max_attempts):
             try:
                 response = await client.post(
                     f"{self.config.base_url}/chat/completions",
@@ -283,12 +326,14 @@ class Adjudicator:
 
                 return self._parse_verdict(content, claim, match_result, span_set)
             except httpx.HTTPStatusError as e:
-                if e.response.status_code == 503 and attempt < 2:
-                    # Model loading - wait and retry
+                if e.response.status_code == 503 and attempt < max_attempts - 1:
+                    # Model loading / admission refused - wait and retry
                     await asyncio.sleep(5.0 * (attempt + 1))
                     continue
+                self.last_error = f"adjudicator HTTP {e.response.status_code} from {self.config.model}: {e.response.text[:200]}"
                 return self._fallback_verdict(claim, match_result)
-            except Exception:
+            except Exception as e:
+                self.last_error = f"adjudicator {type(e).__name__} from {self.config.model}: {e}"
                 return self._fallback_verdict(claim, match_result)
 
     async def adjudicate_all(

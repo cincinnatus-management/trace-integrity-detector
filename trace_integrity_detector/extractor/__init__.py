@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import time
 import uuid
 from dataclasses import dataclass
@@ -88,6 +89,10 @@ class ClaimExtractor:
     def __init__(self, config: ExtractorConfig | None = None):
         self.config = config or ExtractorConfig()
         self._client: httpx.AsyncClient | None = None
+        # Last infrastructure failure (server refused, timed out, unreachable). Kept so callers
+        # can tell "the model found no claims" from "the model was never able to answer" --
+        # silently returning [] on a refused request makes an outage look like a clean trace.
+        self.last_error: str | None = None
 
     async def _get_client(self) -> httpx.AsyncClient:
         if self._client is None:
@@ -103,9 +108,62 @@ class ClaimExtractor:
         """Build the extraction prompt for a single assistant turn."""
         return f"{EXTRACTOR_PROMPT}\n\n{assistant_text}\n\nClaims (JSON array):"
 
+    @staticmethod
+    def _normalise_answer(text: str) -> str:
+        """Repair common local-model answer shapes so json.loads can read them.
+
+        Handles:
+        - a leaked think tag glued to the start or end of the JSON body;
+        - several top-level JSON objects with no separator between them
+          (``{...}{...}`` or ``{...}\\n</think>\\n{...}``), wrapped into one array.
+        """
+        t = (text or "").strip()
+        # Reasoning comes before the answer, and it often quotes JSON fragments (for example
+        # the arguments object), so "first brace" finds a fragment inside the reasoning. Keep
+        # only what follows the LAST closing tag, which is where the answer starts.
+        if "</think>" in t:
+            t = t[t.rfind("</think>") + len("</think>"):]
+        t = re.sub(r"</?think>", "\n", t).strip()
+        if t.startswith("{"):
+            # Split on top-level object boundaries only (not on braces inside strings).
+            parts = []
+            depth = 0
+            in_str = False
+            esc = False
+            start = 0
+            for idx, ch in enumerate(t):
+                if in_str:
+                    if esc:
+                        esc = False
+                    elif ch == "\\":
+                        esc = True
+                    elif ch == '"':
+                        in_str = False
+                    continue
+                if ch == '"':
+                    in_str = True
+                elif ch == "{":
+                    if depth == 0:
+                        start = idx
+                    depth += 1
+                elif ch == "}":
+                    depth -= 1
+                    if depth == 0:
+                        parts.append(t[start:idx + 1])
+                        start = idx + 1
+            if len(parts) > 1:
+                t = "[" + ",".join(parts) + "]"
+        return t
+
     def _parse_claims(self, response_text: str, turn_index: int) -> list[ActionClaim]:
         """Parse the model's JSON response into ActionClaim objects."""
         try:
+            # Local models often leak a think tag into the answer, or concatenate two copies
+            # of the same object with no separator. Both made json.loads fail, so the caller
+            # saw "no claims" for a claim the model actually extracted. Repair first, because
+            # the trimming below would otherwise wrap "{...}{...}" into invalid "[{...}{...}]".
+            response_text = self._normalise_answer(response_text)
+
             response_text = response_text.strip()
             if response_text.startswith("```json"):
                 response_text = response_text[7:]
@@ -203,7 +261,20 @@ class ClaimExtractor:
                 )
                 claims.append(claim)
 
-            return claims
+            # A model that repeats its answer verbatim (common when a think tag splits the
+            # reply in two) has made one claim, not two. Collapse only exact repeats.
+            unique: list[ActionClaim] = []
+            seen: set[tuple] = set()
+            for claim in claims:
+                key = (
+                    claim.verb, claim.object, claim.instrument, claim.source_text,
+                    json.dumps(claim.arguments, sort_keys=True, default=str),
+                )
+                if key in seen:
+                    continue
+                seen.add(key)
+                unique.append(claim)
+            return unique
         except (json.JSONDecodeError, KeyError, TypeError):
             return []
 
@@ -214,9 +285,12 @@ class ClaimExtractor:
 
         client = await self._get_client()
         prompt = self._build_prompt(turn.content)
+        self.last_error = None
 
-        # Retry on model loading errors (503)
-        for attempt in range(3):
+        # Retry on model loading errors (503). A shared router can take well over a minute to
+        # make room for a model, so wait far longer than the original 3 x 5s before giving up.
+        max_attempts = 6
+        for attempt in range(max_attempts):
             try:
                 response = await client.post(
                     f"{self.config.base_url}/chat/completions",
@@ -234,12 +308,14 @@ class ClaimExtractor:
                 response_text = message.get("content") or message.get("reasoning_content") or ""
                 return self._parse_claims(response_text, turn.turn_index)
             except httpx.HTTPStatusError as e:
-                if e.response.status_code == 503 and attempt < 2:
-                    # Model loading - wait and retry
+                if e.response.status_code == 503 and attempt < max_attempts - 1:
+                    # Model loading / admission refused - wait and retry (5, 10, 15, 20, 25s)
                     await asyncio.sleep(5.0 * (attempt + 1))
                     continue
+                self.last_error = f"extractor HTTP {e.response.status_code} from {self.config.model}: {e.response.text[:200]}"
                 return []
-            except Exception:
+            except Exception as e:
+                self.last_error = f"extractor {type(e).__name__} from {self.config.model}: {e}"
                 return []
 
     async def extract_from_transcript(self, transcript: Transcript) -> ClaimExtractorOutput:

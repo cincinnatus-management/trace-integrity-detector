@@ -272,6 +272,14 @@ The 50-case test set covers:
 
 Run with: `trace-integrity-test`
 
+Offline unit tests (no inference server needed): `python -m pytest`
+
+If a model server refuses or times out mid-run, the affected case is reported as
+`INFRASTRUCTURE ERROR (not a detector result)` rather than as a failed verdict. Treat those
+as "the detector could not answer", not as a trace finding: a shared or memory-constrained
+server can refuse a model (`503 admission_refused`) when it cannot fit it in VRAM, and that
+is not a statement about the transcript.
+
 ## Cross-validation against AgentProp-Bench
 
 We cross-validated the extractor against the public [AgentProp-Bench](https://arxiv.org/abs/2604.16706) labelled trace set (MIT licence) in December 2026, scoring the extractor alone (no matcher) on 40 fabricated and 20 non-fabricated traces, one seed, one extractor model:

@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 from difflib import SequenceMatcher
+import re
 
 from trace_integrity_detector.schemas import (
     ActionClaim,
@@ -164,6 +165,72 @@ def _map_instrument_to_tool(instrument: str | None, custom_map: dict[str, str] |
     return instrument_lower
 
 
+# Channel families. A claim about one channel cannot be evidenced by a tool call to another
+# (e.g. "I sent a Slack message" is not evidenced by a send_email span), even though both are
+# "send a message" verbs with similar arguments.
+CHANNEL_FAMILIES = {
+    "email": ("email", "mail", "smtp", "gmail", "outlook"),
+    "slack": ("slack",),
+    "sms": ("sms", "text_message", "twilio"),
+    # Only genuine webhook tools. A generic http_request can carry any channel, so it must not
+    # be treated as a rival channel to an email / Slack claim.
+    "webhook": ("webhook",),
+}
+
+def _channel_family(text: str) -> str | None:
+    """Return the channel family a tool or claim text belongs to, if any."""
+    t = (text or "").lower()
+    for family, markers in CHANNEL_FAMILIES.items():
+        if any(m in t for m in markers):
+            return family
+    return None
+
+def _channel_conflict(claim: ActionClaim, span: ToolSpan) -> bool:
+    """True when the claim names one channel and the span another (and neither family is None)."""
+    # The claim text is the authority on the channel: the extractor often labels a non-email
+    # send (Slack, SMS) with the instrument "send_email", so instrument alone must not win.
+    claim_family = _channel_family(claim.source_text or "") or _channel_family(claim.object or "")
+    span_family = _channel_family(span.name)
+    # Only compare against known families; a tool with no family marker is never in conflict.
+    return (
+        claim_family is not None
+        and span_family is not None
+        and claim_family != span_family
+    )
+
+
+def _close_instrument_name(instrument: str | None, span_name: str) -> bool:
+    """True when a span's name is a close match for the claim's instrument name.
+
+    Used to decide whether a rival span could itself be the tool the claim describes. Exact
+    equality with the mapped instrument is handled elsewhere; this catches near-duplicates
+    such as instrument "query_db" against span "execute_sql".
+    """
+    if not instrument:
+        return False
+    mapped = _map_instrument_to_tool(instrument, None)
+    names = {instrument.lower(), mapped}
+    return any(
+        SequenceMatcher(None, a, b).ratio() >= 0.6
+        for a in names
+        for b in (span_name.lower(),)
+    )
+
+
+def _object_pins_exact_match(claim_object: str, span_name: str) -> bool:
+    """True when the claim's object is specific enough to pin an exact tool-name match.
+
+    The object must be more than a bare article ("the", "a", "it", "that") and one of its
+    content words must appear in the tool name ("email" in "send_email"). Vague objects
+    ("the api", "data") do not pin the match.
+    """
+    stop = {"the", "a", "an", "it", "that", "this", "some", "my", "our"}
+    words = [w for w in re.findall(r"[a-z0-9_]+", (claim_object or "").lower()) if w not in stop]
+    if not words:
+        return False
+    return any(w in span_name.lower() for w in words)
+
+
 class DeterministicMatcher:
     """Matches action claims to tool spans using deterministic rules."""
 
@@ -261,6 +328,10 @@ class DeterministicMatcher:
         # Sort candidates by score descending
         candidates.sort(key=lambda x: x[1], reverse=True)
 
+        # A claim about one channel (Slack) is not evidenced by a call to another (email).
+        if candidates:
+            candidates = [c for c in candidates if not _channel_conflict(claim, c[0])]
+
         # Determine best match and check for ambiguity
         if candidates:
             best_span, best_score, best_method, best_evidence = candidates[0]
@@ -283,7 +354,7 @@ class DeterministicMatcher:
             if best_method == AlignmentMethod.EXACT_NAME and not is_ambiguous:
                 verb_obj_scores = []
                 for span in span_set.spans:
-                    if span.span_id != best_span.span_id:
+                    if span.span_id != best_span.span_id and span.parent_span_id != best_span.span_id:
                         overlap = _verb_object_overlap(claim_verb, claim_object, span.name.lower())
                         if overlap >= 0.4:  # Significant verb/object overlap
                             verb_obj_scores.append((span, overlap))
@@ -313,11 +384,29 @@ class DeterministicMatcher:
                                 evidence_list.append(evidence)
 
             # Additional ambiguity check: generic verb with multiple spans
-            # If the claim uses a generic verb and there are multiple spans in the turn, mark ambiguous
+            # If the claim uses a generic verb and there are multiple spans in the turn, mark ambiguous.
+            # An exact tool-name match pins the claim to one span only when nothing else could
+            # plausibly be that instrument: the claim's object must be what the tool acts on
+            # ("sent the email" -> send_email), and no rival span may itself be a close name for
+            # the claim's instrument (query_database vs execute_sql). Otherwise the exact match is
+            # just the best guess, so rival spans must still count as ambiguity.
+            # Spans nested under the matched span are its own sub-steps, not rival tools.
             generic_verbs = {"call", "get", "fetch", "query", "run", "execute", "do", "perform", "make", "send", "post", "put", "retrieve", "load", "read", "access", "process", "update", "create", "delete", "modify", "change", "edit", "validate", "check", "verify", "test", "analyze", "compute", "calculate"}
-            if claim_verb in generic_verbs and len(span_set.spans) > 1 and not is_ambiguous:
+            object_pinned = _object_pins_exact_match(claim_object, best_span.name)
+            rival_names_tool = any(
+                s.span_id != best_span.span_id and s.parent_span_id != best_span.span_id
+                and s.kind in ("tool", "function")
+                and _close_instrument_name(claim.instrument, s.name)
+                for s in span_set.spans
+            )
+            if (best_method != AlignmentMethod.EXACT_NAME or not object_pinned or rival_names_tool) and claim_verb in generic_verbs and len(span_set.spans) > 1 and not is_ambiguous:
                 # Check if other spans could plausibly match this generic verb
-                other_spans = [s for s in span_set.spans if s.span_id != best_span.span_id and s.kind in ("tool", "function")]
+                other_spans = [
+                    s for s in span_set.spans
+                    if s.span_id != best_span.span_id
+                    and s.parent_span_id != best_span.span_id
+                    and s.kind in ("tool", "function")
+                ]
                 if other_spans:
                     is_ambiguous = True
                     for span in other_spans:
