@@ -4,6 +4,7 @@
 [![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
 
 A reference-free detector for fabricated action claims in agent tool traces.
+Related (same publisher): [UPS/FedEx Surcharge Effective-Date Checker](https://github.com/cincinnatus-management/ups-surcharge-audit) with an opt-in prepaid batch verification API (live beta).
 
 Docs: https://cincinnatus-management.github.io/trace-integrity-detector/ · Benchmark teardown (every failing case named): https://cincinnatus-management.github.io/trace-integrity-detector/benchmarks.html
 
